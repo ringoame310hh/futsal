@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>フットサル フォーメーション</title>
+
+<style>
+body {
+  font-family: sans-serif;
+  padding: 16px;
+}
+
+h1, h2 {
+  margin-bottom: 8px;
+}
+
+input, button {
+  padding: 8px;
+  margin: 4px 0;
+  width: 100%;
+}
+
+button {
+  font-size: 16px;
+}
+
+.container {
+  display: flex;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.box {
+  border: 2px solid #ccc;
+  padding: 10px;
+  flex: 1;
+  min-height: 200px;
+}
+
+.court {
+  border: 3px solid green;
+}
+
+.over {
+  border-color: red;
+}
+
+.member {
+  background: #f0f0f0;
+  padding: 8px;
+  margin: 6px 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.green { color: green; }
+.red { color: red; }
+
+#shareUrl {
+  width: 100%;
+  font-size: 14px;
+}
+
+/* 📱 スマホ */
+@media (max-width: 600px) {
+  .container {
+    flex-direction: column;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<h1>フットサル フォーメーション</h1>
+
+<h2>メンバー追加</h2>
+<input id="name" placeholder="名前">
+<input id="point" type="number" placeholder="持ち点">
+<button onclick="addMember()">追加</button>
+
+<button onclick="share()">共有リンクを作成</button>
+<input id="shareUrl" readonly placeholder="ここに共有リンクが表示されます">
+
+<div class="container">
+  <div class="box"
+       ondragover="allowDrop(event)"
+       ondrop="dropToBench(event)">
+    <h2>ベンチ（タップでコートへ）</h2>
+    <div id="bench"></div>
+  </div>
+
+  <div class="box court" id="courtBox"
+       ondragover="allowDrop(event)"
+       ondrop="dropToCourt(event)">
+    <h2>コート（最大5人・タップで戻す）</h2>
+    <div id="court"></div>
+  </div>
+</div>
+
+<h2>
+合計ポイント：
+<span id="total" class="green">0</span> / 21
+</h2>
+
+<script>
+let bench = [];
+let court = [];
+
+/* ===== 保存・復元 ===== */
+
+function save() {
+  localStorage.setItem("futsalData", JSON.stringify({ bench, court }));
+}
+
+function loadFromLocal() {
+  const data = localStorage.getItem("futsalData");
+  if (!data) return false;
+  const parsed = JSON.parse(data);
+  bench = parsed.bench || [];
+  court = parsed.court || [];
+  return true;
+}
+
+function loadFromURL() {
+  const params = new URLSearchParams(location.search);
+  const data = params.get("data");
+  if (!data) return false;
+
+  try {
+    const parsed = JSON.parse(decodeURIComponent(data));
+    bench = parsed.bench || [];
+    court = parsed.court || [];
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ===== 初期化 ===== */
+if (!loadFromURL()) {
+  loadFromLocal();
+}
+render();
+
+/* ===== 操作 ===== */
+
+function addMember() {
+  const name = document.getElementById("name").value;
+  const point = Number(document.getElementById("point").value);
+  if (!name || !point) return;
+
+  bench.push({ name, point });
+  document.getElementById("name").value = "";
+  document.getElementById("point").value = "";
+  save();
+  render();
+}
+
+/* PC用DnD */
+function allowDrop(e) {
+  e.preventDefault();
+}
+
+function drag(e, from, index) {
+  e.dataTransfer.setData("text", JSON.stringify({ from, index }));
+}
+
+function dropToCourt(e) {
+  e.preventDefault();
+  if (court.length >= 5) return;
+
+  const data = JSON.parse(e.dataTransfer.getData("text"));
+  if (data.from === "court") return;
+
+  court.push(bench.splice(data.index, 1)[0]);
+  save();
+  render();
+}
+
+function dropToBench(e) {
+  e.preventDefault();
+  const data = JSON.parse(e.dataTransfer.getData("text"));
+  if (data.from === "bench") return;
+
+  bench.push(court.splice(data.index, 1)[0]);
+  save();
+  render();
+}
+
+/* スマホ用タップ移動 */
+function tapToCourt(index) {
+  if (court.length >= 5) return;
+  court.push(bench.splice(index, 1)[0]);
+  save();
+  render();
+}
+
+function tapToBench(index) {
+  bench.push(court.splice(index, 1)[0]);
+  save();
+  render();
+}
+
+/* ===== 表示 ===== */
+
+function render() {
+  const benchDiv = document.getElementById("bench");
+  const courtDiv = document.getElementById("court");
+  benchDiv.innerHTML = "";
+  courtDiv.innerHTML = "";
+
+  bench.forEach((m, i) => {
+    const div = document.createElement("div");
+    div.className = "member";
+    div.textContent = `${m.name} (${m.point})`;
+    div.onclick = () => tapToCourt(i);
+    div.draggable = true;
+    div.ondragstart = e => drag(e, "bench", i);
+    benchDiv.appendChild(div);
+  });
+
+  court.forEach((m, i) => {
+    const div = document.createElement("div");
+    div.className = "member";
+    div.textContent = `${m.name} (${m.point})`;
+    div.onclick = () => tapToBench(i);
+    div.draggable = true;
+    div.ondragstart = e => drag(e, "court", i);
+    courtDiv.appendChild(div);
+  });
+
+  updatePoint();
+}
+
+function updatePoint() {
+  const total = court.reduce((s, m) => s + m.point, 0);
+  const totalSpan = document.getElementById("total");
+  const courtBox = document.getElementById("courtBox");
+
+  totalSpan.textContent = total;
+
+  if (total <= 21) {
+    totalSpan.className = "green";
+    courtBox.classList.remove("over");
+  } else {
+    totalSpan.className = "red";
+    courtBox.classList.add("over");
+  }
+}
+
+/* ===== 共有 ===== */
+
+function share() {
+  const data = encodeURIComponent(JSON.stringify({ bench, court }));
+  const url = location.origin + location.pathname + "?data=" + data;
+
+  const input = document.getElementById("shareUrl");
+  input.value = url;
+  input.select();
+  document.execCommand("copy");
+
+  alert("共有リンクをコピーしました");
+}
+</script>
+
+</body>
+</html>
